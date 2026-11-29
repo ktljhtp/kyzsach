@@ -346,7 +346,44 @@ table.tbl { width: 100%; border-collapse: collapse; }
   .paper { box-shadow: none; border: 0; padding: 0; max-width: none; }
 }
 
+/* =========================================================
+   ИТОГОВЫЕ ПРАВКИ (сверху вниз — все изменения собраны здесь)
+   ========================================================= */
+
+/* 1. Убрать верхнюю полосу (тулбар) полностью */
 .toolbar { display: none !important; }
 
-/* компенсировать верхний отступ, который давал тулбар */
+/* 2. Компенсировать верхний отступ, который давал тулбар */
 .page { padding-top: calc(env(safe-area-inset-top) + 16px); }
+
+/* 3. Левая панель зафиксирована до низа экрана (только десктоп) */
+@media (min-width: 861px) {
+  html, body { height: auto; min-height: 100dvh; }
+
+  .app {
+    display: block;
+    height: auto;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 264px;
+    height: 100dvh;
+    overflow-y: auto;
+    z-index: 50;
+  }
+
+  .main {
+    margin-left: 264px;
+    height: auto;
+    overflow-y: visible;
+  }
+}
+
+/* 4. На мобильных (≤ 860px) — свой padding сверху, чтобы не прилипало */
+@media (max-width: 860px) {
+  .page { padding-top: calc(env(safe-area-inset-top) + 12px); }
+}
