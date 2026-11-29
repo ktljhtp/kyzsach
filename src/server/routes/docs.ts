@@ -22,26 +22,22 @@ async function product(id: any) {
   return p;
 }
 
+
+/** Версия последней не архивной сводной нормы изделия. */
+async function normVersion(productId: number) {
+  return one(
+    `SELECT "Version" v, "Date" d FROM "Consumption_rate"
+     WHERE "PK_Finished_product" = $1 AND "PK_Detail" IS NULL AND "PK_Assembly_unit" IS NULL AND "PK_Document_status" <> 4
+     ORDER BY "PK_Consumption_rate" DESC LIMIT 1`,
+    [productId],
+  );
+}
+
 // 1. Сводная ведомость норм расхода материалов на изделие
 async function summarySheet(query: any): Promise<DocDef> {
   const p = await product(query.product);
-  const rows = await summaryRows(p.PK_Finished_product);
-  const kim = await q(
-    `SELECT cl."PK_Material" m, AVG(k.kim_percent) kim
-     FROM "Cutting_layout" cl JOIN v_kim k ON k."PK_Cutting_layout" = cl."PK_Cutting_layout"
-     WHERE cl."PK_Document_status" = 3 AND EXISTS (
-       SELECT 1 FROM "Cutting_layout_position" pos JOIN "Detail" d ON d."PK_Detail" = pos."PK_Detail"
-       JOIN "Assembly_unit" au ON au."PK_Assembly_unit" = d."PK_Assembly_unit"
-       WHERE pos."PK_Cutting_layout" = cl."PK_Cutting_layout" AND au."PK_Finished_product" = $1)
-     GROUP BY cl."PK_Material"`,
-    [p.PK_Finished_product],
-  );
-  const kimBy = new Map(kim.map((k) => [k.m, round(k.kim, 1)]));
-  const ver = await one(
-    `SELECT MAX("Version") v, MAX("Date") d, MIN("PK_Document_status") s FROM "Consumption_rate"
-     WHERE "PK_Finished_product" = $1 AND "PK_Detail" IS NULL AND "PK_Assembly_unit" IS NULL`,
-    [p.PK_Finished_product],
-  );
+  const rows = await q(`SELECT * FROM fn_summary_sheet($1)`, [p.PK_Finished_product]);
+  const ver = await normVersion(p.PK_Finished_product);
   const meta: [string, string][] = [
     ['Изделие', `${p.Name} ${p.Cipher}`],
     ['Версия норм', ver?.v ? `${ver.v} от ${ruDate(ver.d)}` : 'сводная норма не консолидирована'],
@@ -59,7 +55,7 @@ async function summarySheet(query: any): Promise<DocDef> {
       { key: 'norm', title: 'Норма на изделие', type: 'num', digits: 4 },
       { key: 'kim', title: 'КИМ, %', type: 'pct', digits: 1 },
     ],
-    rows: rows.map((r, i) => ({ n: i + 1, name: r.name, unit: r.unit, norm: r.norm, kim: kimBy.get(r.pk_material) ?? null })),
+    rows,
     signatures: ['Технолог', 'Проверил'],
   };
 }
@@ -106,8 +102,7 @@ async function limitCard(query: any): Promise<DocDef> {
   const p = await product(query.product);
   const batch = need(num(query.batch), 'Размер партии');
   if (batch <= 0) throw new HttpError(400, 'Размер партии должен быть больше нуля.');
-  const rows = await summaryRows(p.PK_Finished_product);
-  const piece = ['лист', 'шт', 'комплект', 'рулон'];
+  const rows = await q(`SELECT * FROM fn_limit_card($1, $2)`, [p.PK_Finished_product, batch]);
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   return {
     type: 'limit-card',
@@ -126,11 +121,7 @@ async function limitCard(query: any): Promise<DocDef> {
       { key: 'limit', title: 'Лимит на партию', type: 'num', digits: 3 },
       { key: 'issued', title: 'Выдано (склад)', width: 18 },
     ],
-    rows: rows.map((r, i) => ({
-      n: i + 1, name: r.name, unit: r.unit,
-      limit: piece.includes(r.unit) ? Math.ceil(r.norm * batch - 1e-9) : round(r.norm * batch, 3),
-      issued: '',
-    })),
+    rows: rows.map((r) => ({ ...r, issued: '' })),
     signatures: ['Мастер цеха', 'Кладовщик'],
   };
 }
@@ -139,11 +130,8 @@ async function limitCard(query: any): Promise<DocDef> {
 async function costing(query: any): Promise<DocDef> {
   const p = await product(query.product);
   const rows = await summaryRows(p.PK_Finished_product);
-  const total = round(rows.reduce((s, r) => s + (r.cost ?? 0), 0), 2);
-  const ver = await one(
-    `SELECT MAX("Version") v, MAX("Date") d FROM "Consumption_rate" WHERE "PK_Finished_product" = $1 AND "PK_Detail" IS NULL AND "PK_Assembly_unit" IS NULL`,
-    [p.PK_Finished_product],
-  );
+  const total = (await one(`SELECT fn_summary_total($1) AS t`, [p.PK_Finished_product]))!.t as number;
+  const ver = await normVersion(p.PK_Finished_product);
   return {
     type: 'costing',
     title: 'Калькуляция материальной себестоимости',

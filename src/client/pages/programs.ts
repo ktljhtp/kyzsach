@@ -55,6 +55,7 @@ export async function programs(root: HTMLElement) {
     if (!sel) { main.append(card(null, h('div', { class: 'empty' }, h('b', null, 'Программ нет'), write ? 'Создайте производственную программу на месяц.' : ''))); return; }
     const p = await get(`/programs/${sel}`);
     const req: any[] = await get(`/programs/${sel}/requirements`);
+    const buy: any[] = req.some((r) => r.Required_quantity > 0) ? await get(`/programs/${sel}/purchase-plan`) : [];
     main.append(
       card(`${p.Program_code} · ${MONTHS[p.Month - 1]} ${p.Year}`, [
         table([
@@ -92,7 +93,18 @@ export async function programs(root: HTMLElement) {
             try { await post(`/calc/requirements/${p.PK_Production_program}`); toast('Потребность рассчитана'); await drawMain(); } catch (e: any) { toast(e.message, 'err'); }
           }, 'primary', 'calc'),
           req.length ? btn('Документ', () => go('docs', { doc: 'requirements', program: p.PK_Production_program }), '', 'print') : null,
-        ].filter(Boolean) as Node[] })));
+        ].filter(Boolean) as Node[] })),
+      buy.length ? h('div', { style: { marginTop: '18px' } }, card('План закупки', [
+        table([
+          { title: 'Материал', render: (r) => h('b', null, r.material_name) },
+          { title: 'Заказать', align: 'r', render: (r) => fmt(r.shortage, 0) },
+          { title: 'Поставщик', render: (r) => r.supplier_name ?? '—' },
+          { title: 'Цена', align: 'r', render: (r) => (r.price != null ? fmt(r.price, 2) + ' ₽' : '—') },
+          { title: 'Сумма', align: 'r', render: (r) => (r.amount != null ? fmt(r.amount, 2) + ' ₽' : '—') },
+          { title: 'Примечание', render: (r) => r.note, cls: 'dim' },
+        ], buy),
+        h('div', { class: 'list-row', style: { justifyContent: 'flex-end', gap: '24px' } }, h('span', { class: 'dim' }, 'Итого к закупке'), h('b', null, fmt(buy.reduce((s, r) => s + (r.amount ?? 0), 0), 2) + ' ₽')),
+      ], { sub: 'Лучшая цена среди поставщиков по последним прайсам.' })) : h('div'));
   }
 
   function drawSide() {

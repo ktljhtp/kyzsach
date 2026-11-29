@@ -11,6 +11,8 @@ async function main() {
   await client.connect();
   try {
     if (!onlyExt) {
+      // таблицы расширений ссылаются на таблицы основного скрипта — удаляем их заранее
+      await client.query('DROP TABLE IF EXISTS "Actual_consumption", "Actual_output", "Norm_version", "Audit_log" CASCADE');
       console.log('→ BDScript.sql (таблицы, данные, view, функции, процедуры)…');
       await client.query(fs.readFileSync(path.resolve('db/BDScript.sql'), 'utf8'));
     }

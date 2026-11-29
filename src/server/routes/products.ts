@@ -201,7 +201,8 @@ productsRouter.get(
   a(async (_req, res) =>
     res.json(
       await q(
-        `SELECT d.*, au."Name" assembly_name, au."PK_Finished_product", f."Cipher" product_cipher, m."Name" material_name, m."PK_Type_material" type_id
+        `SELECT d.*, COALESCE(d."Number_of_occurrences", 1) * COALESCE(fn_unit_multiplier(d."PK_Assembly_unit"), 1) AS required_qty,
+                au."Name" assembly_name, au."PK_Finished_product", f."Cipher" product_cipher, m."Name" material_name, m."PK_Type_material" type_id
          FROM "Detail" d JOIN "Assembly_unit" au ON au."PK_Assembly_unit" = d."PK_Assembly_unit"
          JOIN "Finished_product" f ON f."PK_Finished_product" = au."PK_Finished_product"
          LEFT JOIN "Material" m ON m."PK_Material" = d."PK_Material" ORDER BY f."Cipher", d."PK_Detail"`,

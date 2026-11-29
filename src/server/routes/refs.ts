@@ -11,6 +11,7 @@ interface Dict {
   pk: string;
   cols: string[];
   ints?: string[];
+  nums?: string[];
   perm: string;
   required: string;
 }
@@ -28,14 +29,15 @@ const DICTS: Record<string, Dict> = {
   colors: D('Color_of_material', ['Name', 'Description']),
   textures: D('Material_texture', ['Name', 'Description']),
   'tile-formats': D('Tile_format', ['Name', 'Length', 'Width'], { ints: ['Length', 'Width'] }),
-  'edge-types': D('Edge_type', ['Name', 'Thickness', 'Description'], { ints: ['Thickness'] }),
+  'edge-types': D('Edge_type', ['Name', 'Thickness', 'Description'], { nums: ['Thickness'] }),
   statuses: D('Document_status', ['Name', 'Description']),
   'job-titles': D('Job_title', ['Name', 'Description'], { perm: 'admin' }),
   subdivisions: D('Subdivision', ['Name', 'Description'], { perm: 'admin' }),
   suppliers: D('Supplier', ['Name', 'INN', 'Phone_number', 'Address']),
 };
 
-const dictValues = (d: Dict, body: any) => d.cols.map((c) => (d.ints?.includes(c) ? int(body[c]) : str(body[c])));
+const dictValues = (d: Dict, body: any) =>
+  d.cols.map((c) => (d.ints?.includes(c) ? int(body[c]) : d.nums?.includes(c) ? num(body[c]) : str(body[c])));
 
 for (const [path, d] of Object.entries(DICTS)) {
   refsRouter.get(
@@ -221,7 +223,7 @@ refsRouter.get(
   ),
 );
 const edgeParams = (b: any) => [
-  need(num(b.Roll_consumption_per_linear_meter_of_edge), 'Расход на 1 пог. м'),
+  need(int(b.Roll_consumption_per_linear_meter_of_edge), 'Расход на 1 пог. м'),
   need(num(b.Loss_coefficient), 'Коэффициент потерь'),
   str(b.Description),
   need(int(b.PK_Edge_type), 'Тип кромки'),

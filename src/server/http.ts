@@ -15,6 +15,8 @@ export const a =
 export function errorHandler(err: any, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
   // Ошибки PostgreSQL → понятные сообщения
+  // BR001 — нарушение бизнес-правила в триггере/функции БД, P0001 — RAISE EXCEPTION из процедур
+  if (err?.code === 'BR001' || err?.code === 'P0001') return res.status(400).json({ error: String(err.message).trim() });
   switch (err?.code) {
     case '23503':
       return res.status(409).json({
@@ -28,6 +30,7 @@ export function errorHandler(err: any, _req: Request, res: Response, _next: Next
       return res.status(400).json({ error: 'Значение не прошло проверку.' });
     case '22P02':
     case '22003':
+      return res.status(400).json({ error: err.message?.includes('партии') ? err.message : 'Число вне допустимого диапазона.' });
     case '22007':
       return res.status(400).json({ error: 'Некорректное значение в одном из полей.' });
     case '22001':

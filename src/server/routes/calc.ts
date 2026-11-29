@@ -1,30 +1,14 @@
 import { Router } from 'express';
 import { audit, can } from '../auth';
 import { one, q, tx } from '../db';
-import { a, HttpError, int, need, num, round, str } from '../http';
+import { a, HttpError, int, need, num } from '../http';
 import { ensureNormBaseline, snapshotNorm } from '../versions';
 
 export const calcRouter = Router();
 
-/** Запрос 1: сводная норма на изделие (+цена и стоимость). Используется и в документах. */
+/** Запрос 1: сводная норма на изделие с ценой и стоимостью — функция БД fn_summary_rows. */
 export async function summaryRows(productId: number) {
-  const rows = await q(
-    `SELECT s.pk_material, m."Material_code" code, s.material_name name, s.norm, u."Name" unit, t."Name" type_name,
-            COALESCE(sp.min_price, m."Base_price") price,
-            CASE WHEN sp.min_price IS NOT NULL THEN 'поставщик' ELSE 'базовая' END price_source
-     FROM fn_summary_norm($1) s
-     JOIN "Material" m ON m."PK_Material" = s.pk_material
-     LEFT JOIN "Units_of_measurement" u ON u."PK_Units_of_measurement" = m."PK_Units_of_measurement"
-     LEFT JOIN "Type_material" t ON t."PK_Type_material" = m."PK_Type_material"
-     LEFT JOIN LATERAL (SELECT MIN("Price") min_price FROM "Suppliers_price_for_the_material" WHERE "PK_Material" = m."PK_Material") sp ON TRUE
-     ORDER BY m."PK_Type_material", s.material_name`,
-    [productId],
-  );
-  return rows.map((r) => ({
-    ...r,
-    norm: round(r.norm, 4),
-    cost: r.price != null ? round(r.norm * r.price, 2) : null,
-  }));
+  return q(`SELECT * FROM fn_summary_rows($1)`, [productId]);
 }
 
 calcRouter.get(
@@ -38,23 +22,15 @@ calcRouter.get(
       `SELECT cr."PK_Consumption_rate" id, cr."PK_Material" pk_material, cr."Significance_of_the_norm" value, cr."Version" version,
               cr."Date" date, cr."PK_Document_status" status_id, ds."Name" status_name
        FROM "Consumption_rate" cr JOIN "Document_status" ds ON ds."PK_Document_status" = cr."PK_Document_status"
-       WHERE cr."PK_Finished_product" = $1 AND cr."PK_Detail" IS NULL AND cr."PK_Assembly_unit" IS NULL`,
+       WHERE cr."PK_Finished_product" = $1 AND cr."PK_Detail" IS NULL AND cr."PK_Assembly_unit" IS NULL
+       ORDER BY (cr."PK_Document_status" = 4), cr."PK_Consumption_rate" DESC`,
       [pid],
     );
-    const byMat = new Map(stored.map((s) => [s.pk_material, s]));
-    const kim = await q(
-      `SELECT cl."PK_Cutting_layout" id, cl."Card_code" code, m."Name" material_name, k.kim_percent kim
-       FROM "Cutting_layout" cl JOIN "Material" m ON m."PK_Material" = cl."PK_Material"
-       JOIN v_kim k ON k."PK_Cutting_layout" = cl."PK_Cutting_layout"
-       WHERE cl."PK_Document_status" = 3 AND EXISTS (
-         SELECT 1 FROM "Cutting_layout_position" p JOIN "Detail" d ON d."PK_Detail" = p."PK_Detail"
-         JOIN "Assembly_unit" au ON au."PK_Assembly_unit" = d."PK_Assembly_unit"
-         WHERE p."PK_Cutting_layout" = cl."PK_Cutting_layout" AND au."PK_Finished_product" = $1)
-       ORDER BY cl."Card_code"`,
-      [pid],
-    );
-    const total = rows.reduce((s, r) => s + (r.cost ?? 0), 0);
-    res.json({ product, rows: rows.map((r) => ({ ...r, stored: byMat.get(r.pk_material) ?? null })), kim, total: round(total, 2) });
+    const byMat = new Map<number, any>();
+    for (const s of stored) if (!byMat.has(s.pk_material)) byMat.set(s.pk_material, s); // первая = самая актуальная
+    const kim = await q(`SELECT * FROM fn_product_kim($1)`, [pid]);
+    const total = (await one(`SELECT fn_summary_total($1) AS t`, [pid]))!.t;
+    res.json({ product, rows: rows.map((r) => ({ ...r, stored: byMat.get(r.pk_material) ?? null })), kim, total });
   }),
 );
 
@@ -94,26 +70,14 @@ calcRouter.post(
 calcRouter.get(
   '/calc/completeness',
   a(async (req, res) => {
-    const params: any[] = [];
-    let w = '';
-    if (req.query.product) { params.push(req.query.product); w = `WHERE au."PK_Finished_product" = $1`; }
-    const rows = await q(
-      `SELECT * FROM (
-         SELECT d."PK_Detail" id, d."Cipher" cipher, d."Name" name, au."Name" unit_name, fp."Name" product_name, fp."Cipher" product_cipher,
-                m."Name" material_name, (m."PK_Type_material" = 1) is_sheet,
-                EXISTS (SELECT 1 FROM "Cutting_layout_position" p JOIN "Cutting_layout" cl ON cl."PK_Cutting_layout" = p."PK_Cutting_layout"
-                        WHERE p."PK_Detail" = d."PK_Detail" AND cl."PK_Document_status" = 3) has_layout,
-                EXISTS (SELECT 1 FROM "Consumption_rate" cr WHERE cr."PK_Detail" = d."PK_Detail" AND cr."PK_Document_status" = 3) has_norm
-         FROM "Detail" d
-         JOIN "Assembly_unit" au ON au."PK_Assembly_unit" = d."PK_Assembly_unit"
-         JOIN "Finished_product" fp ON fp."PK_Finished_product" = au."PK_Finished_product"
-         LEFT JOIN "Material" m ON m."PK_Material" = d."PK_Material" ${w}) x
-       WHERE (x.is_sheet AND NOT x.has_layout) OR NOT x.has_norm
-       ORDER BY product_cipher, cipher`,
-      params,
-    );
-    res.json(rows);
+    res.json(await q(`SELECT * FROM fn_completeness($1)`, [int(req.query.product)]));
   }),
+);
+
+// контроль данных: детали, «тихо» выпавшие из расчёта (view v_norm_data_check)
+calcRouter.get(
+  '/calc/data-check',
+  a(async (_req, res) => res.json(await q(`SELECT * FROM v_norm_data_check ORDER BY "Cipher"`))),
 );
 
 // Запрос 2: расчёт потребности на программу (процедура БД pr_calc_requirements)
@@ -130,13 +94,12 @@ calcRouter.post(
   }),
 );
 
-// ---------- расчёт нормы кромки / КИМ «на лету» для интерфейса ----------
+// ---------- КИМ «на лету» по формату плиты и занятой площади (fn_kim) ----------
 calcRouter.get(
   '/calc/kim',
   a(async (req, res) => {
-    const f = await one(`SELECT "Length" l, "Width" w FROM "Tile_format" WHERE "PK_Tile_format" = $1`, [need(int(req.query.format), 'Формат')]);
-    if (!f) throw new HttpError(404, 'Формат не найден.');
-    const used = num(req.query.area) ?? 0;
-    res.json({ kim: round((100 * used) / (f.l * f.w), 2), sheet_area_m2: round((f.l * f.w) / 1e6, 3) });
+    const r = await one(`SELECT * FROM fn_kim($1, $2)`, [need(int(req.query.format), 'Формат'), num(req.query.area) ?? 0]);
+    if (!r) throw new HttpError(404, 'Формат не найден.');
+    res.json(r);
   }),
 );

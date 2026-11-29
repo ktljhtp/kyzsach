@@ -35,5 +35,11 @@ npm start                   # http://localhost:3000
 - **План-факт** — выпуск и расход вручную или импортом .xlsx (Шифр, Код материала, Списано, Цех), отклонение >5% подсвечивается, причины перерасхода.
 - **Администрирование** — пользователи, роли, журнал аудита.
 
-## Что добавлено к БД (`db/extensions.sql`, BDScript.sql не менялся)
-Таблицы `Actual_output`, `Actual_consumption`, `Norm_version`, `Audit_log`; колонки `Needs_recalc`; `Employee.Password` расширен до 200 символов; view `v_detail_norm` теперь учитывает только **утверждённые** карты; добавлены пользователи admin и kuznetsova и демо-факт за февраль 2026.
+## База данных
+`db/BDScript.sql` — актуальный полный скрипт команды (таблицы, данные, view, функции, процедуры, триггеры бизнес-правил, автотесты). Приложение опирается на него:
+- расчёты выполняет БД: `fn_summary_rows`, `fn_summary_total`, `fn_summary_sheet`, `fn_limit_card`, `fn_product_kim`, `fn_layouts`, `fn_layout_check`, `fn_kim`, `fn_edge_calc`, `fn_completeness`, `fn_purchase_plan`, процедуры `pr_consolidate_norms`, `pr_calc_requirements`, `pr_approve_cutting_layout`;
+- норма листа на деталь — доля листа **по площади** (сумма по карте = 1 лист), а не 1/n;
+- нарушения бизнес-правил (`BR001`) приложение показывает пользователю текстом ошибки: неверный ИНН, нельзя удалить утверждённую карту, количество деталей на карте не совпадает с составом изделия и т.д.;
+- правка утверждённой карты возвращает её и порождённые нормы в «Черновик», утверждение — через `pr_approve_cutting_layout`.
+
+`db/extensions.sql` (BDScript.sql не менялся) добавляет то, чего нет в скрипте: `Actual_output`, `Actual_consumption` (план-факт), `Norm_version` (история версий нормы и карты), `Audit_log`, колонки `Needs_recalc`, пользователей admin и kuznetsova, демо-факт за февраль 2026 и расширяет `Employee.Password` до 200 символов.

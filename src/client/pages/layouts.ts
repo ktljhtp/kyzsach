@@ -93,7 +93,7 @@ export async function layouts(root: HTMLElement) {
         { title: 'Деталь', render: (p) => p.detail_name ? `${p.detail_name} (${p.detail_cipher})` : (p.Description ?? '—') },
         { title: 'Размер, мм', render: (p) => `${p.Length}×${p.Width}` },
         { title: 'Кол-во', align: 'r', render: (p) => p.Quantity },
-        { title: 'Подетальная норма, листа', align: 'r', render: (p) => fmt(p.norm, 4) },
+        { title: 'Доля листа на 1 деталь', align: 'r', render: (p) => fmt(p.norm, 6) },
       ], l.positions)));
     const actions: any[] = [];
     let sh: SheetHandle;
@@ -146,7 +146,7 @@ export async function layouts(root: HTMLElement) {
         sel.addEventListener('change', () => {
           p.PK_Detail = sel.value ? Number(sel.value) : null;
           const d = options.find((x) => x.PK_Detail === p.PK_Detail);
-          if (d) { p.Length = d.Length; p.Width = d.Width; len.value = d.Length; wid.value = d.Width; }
+          if (d) { p.Length = d.Length; p.Width = d.Width; len.value = d.Length; wid.value = d.Width; p.Quantity = d.required_qty; qty.value = d.required_qty; }
           recompute();
         });
         len.addEventListener('input', () => { p.Length = len.value; recompute(); });
@@ -167,7 +167,7 @@ export async function layouts(root: HTMLElement) {
         btn('Добавить', () => { positions.push({ PK_Detail: null, Length: '', Width: '', Quantity: 1 }); drawRows(); recompute(); }, 'sm', 'plus')),
       rowsBox, summary,
       h('p', { class: 'dim', style: { fontSize: '12px', marginTop: '10px', color: 'var(--label-2)' } },
-        'Подетальная норма рассчитывается автоматически: 1 / количество таких деталей на плите. После сохранения карта — черновик; утвердите её, чтобы она учитывалась в сводных нормах.'));
+        'Количество деталей подставляется по составу изделия (вхождения детали × вхождения узлов) — при утверждении база проверяет, что оно совпадает. Норма на деталь — доля листа по площади (сумма по карте = 1 лист). После сохранения карта — черновик: утвердите её, чтобы она попала в сводные нормы.'));
     openSheet({ title: existing ? `Изменить карту ${existing.Card_code}` : 'Новая карта раскроя', body, wide: true, actions: [
       { label: 'Отмена', onClick: () => undefined },
       { label: 'Сохранить', kind: 'primary', onClick: async () => {

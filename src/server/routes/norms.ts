@@ -47,12 +47,7 @@ normsRouter.get(
   a(async (req, res) => {
     const d = need(int(req.query.detail), 'Деталь');
     const m = need(int(req.query.material), 'Кромка');
-    const r = await one(
-      `SELECT fn_edge_norm($1, $2) AS norm, rt."PK_Edge_banding_consumption_rate" rate_id, rt."Loss_coefficient" loss
-       FROM "Material" mm JOIN "Edge_banding_consumption_rate" rt ON rt."PK_Edge_type" = mm."PK_Edge_type"
-       WHERE mm."PK_Material" = $2 LIMIT 1`,
-      [d, m],
-    );
+    const r = await one(`SELECT * FROM fn_edge_calc($1, $2)`, [d, m]);
     if (!r || r.norm === null) throw new HttpError(400, 'Для выбранной кромки нет норматива расхода или не задана длина рулона.');
     res.json({ norm: r.norm, rate_id: r.rate_id, loss: r.loss });
   }),

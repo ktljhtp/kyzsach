@@ -8,45 +8,28 @@ import { ensureLayoutBaseline, ensureNormBaseline, markRecalcDetail, snapshotLay
 
 export const layoutsRouter = Router();
 
-const LIST_SQL = `
-  SELECT cl.*, m."Name" material_name, tf."Name" format_name, tf."Length" fmt_length, tf."Width" fmt_width,
-         ds."Name" status_name, concat_ws(' ', e."Surname", e."Name") author,
-         COALESCE((SELECT SUM(p."Length" * p."Width" * p."Quantity") FROM "Cutting_layout_position" p WHERE p."PK_Cutting_layout" = cl."PK_Cutting_layout"), 0) used_area,
-         COALESCE((SELECT SUM(p."Quantity") FROM "Cutting_layout_position" p WHERE p."PK_Cutting_layout" = cl."PK_Cutting_layout"), 0)::int parts
-  FROM "Cutting_layout" cl
-  LEFT JOIN "Material" m ON m."PK_Material" = cl."PK_Material"
-  LEFT JOIN "Tile_format" tf ON tf."PK_Tile_format" = cl."PK_Tile_format"
-  LEFT JOIN "Document_status" ds ON ds."PK_Document_status" = cl."PK_Document_status"
-  LEFT JOIN "Employee" e ON e."PK_Employee" = cl."PK_Employee"`;
-
-const withKim = (r: any) => ({ ...r, kim: r.fmt_length && r.fmt_width ? round((100 * r.used_area) / (r.fmt_length * r.fmt_width), 2) : null });
-
-// Запрос 3: карта раскроя для заданного материала и формата плиты
+// Запрос 3: карта раскроя для материала и формата плиты — функция БД fn_layouts (КИМ считается в БД)
 layoutsRouter.get(
   '/layouts',
   a(async (req, res) => {
-    const where: string[] = [];
-    const params: any[] = [];
-    if (req.query.material) { params.push(req.query.material); where.push(`cl."PK_Material" = $${params.length}`); }
-    if (req.query.format) { params.push(req.query.format); where.push(`cl."PK_Tile_format" = $${params.length}`); }
-    if (req.query.status) { params.push(req.query.status); where.push(`cl."PK_Document_status" = $${params.length}`); }
-    const rows = await q(`${LIST_SQL} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY cl."Card_code"`, params);
-    res.json(rows.map(withKim));
+    res.json(await q(`SELECT * FROM fn_layouts($1, $2, $3)`, [int(req.query.material), int(req.query.format), int(req.query.status)]));
   }),
 );
 
 layoutsRouter.get(
   '/layouts/:id',
   a(async (req, res) => {
-    const head = await one(`${LIST_SQL} WHERE cl."PK_Cutting_layout" = $1`, [req.params.id]);
+    const head = await one(`SELECT * FROM v_layout_list WHERE "PK_Cutting_layout" = $1`, [req.params.id]);
     if (!head) throw new HttpError(404, 'Карта раскроя не найдена.');
+    // norm — доля листа на 1 деталь по площади (как в v_detail_norm): сумма по карте = 1 лист
     const positions = await q(
-      `SELECT p.*, d."Name" detail_name, d."Cipher" detail_cipher, 1.0 / NULLIF(p."Quantity", 0) norm
+      `SELECT p.*, d."Name" detail_name, d."Cipher" detail_cipher,
+              (p."Length"::bigint * p."Width")::numeric / NULLIF(SUM(p."Length"::bigint * p."Width" * p."Quantity") OVER (), 0) AS norm
        FROM "Cutting_layout_position" p LEFT JOIN "Detail" d ON d."PK_Detail" = p."PK_Detail"
        WHERE p."PK_Cutting_layout" = $1 ORDER BY p."Item_number", p."PK_Cutting_layout_position"`,
       [req.params.id],
     );
-    res.json({ ...withKim(head), positions });
+    res.json({ ...head, positions });
   }),
 );
 
@@ -77,33 +60,16 @@ function parseBody(b: any): LayoutBody {
 }
 
 async function writeLayout(c: PoolClient, id: number | null, b: LayoutBody, empId: number, action: string): Promise<number> {
-  const fmt = await one(`SELECT "Length", "Width" FROM "Tile_format" WHERE "PK_Tile_format" = $1`, [b.PK_Tile_format], c);
-  const mat = await one(`SELECT "Name", "PK_Type_material" t FROM "Material" WHERE "PK_Material" = $1`, [b.PK_Material], c);
-  if (!fmt || !mat) throw new HttpError(400, 'Материал или формат плиты не найдены.');
-  if (mat.t !== 1) throw new HttpError(400, 'Карта раскроя составляется только для плитного материала.');
-
-  let used = 0, parts = 0;
-  for (const p of b.positions) {
-    if (p.Length <= 0 || p.Width <= 0 || p.Quantity <= 0) throw new HttpError(400, 'Размеры и количество должны быть больше нуля.');
-    if (Math.min(p.Length, p.Width) > Math.min(fmt.Length, fmt.Width) || Math.max(p.Length, p.Width) > Math.max(fmt.Length, fmt.Width))
-      throw new HttpError(400, `Деталь ${p.Length}×${p.Width} не помещается в плиту ${fmt.Length}×${fmt.Width}.`);
-    used += p.Length * p.Width * p.Quantity;
-    parts += p.Quantity;
-  }
-  if (used > fmt.Length * fmt.Width) throw new HttpError(400, 'Суммарная площадь деталей больше площади плиты.');
-  const kim = round(used / (fmt.Length * fmt.Width), 4);
-
-  const detIds = b.positions.map((p) => p.PK_Detail).filter((x): x is number => !!x);
-  if (detIds.length) {
-    const bad = await q(
-      `SELECT "Name" FROM "Detail" WHERE "PK_Detail" = ANY($1::int[]) AND "PK_Material" IS DISTINCT FROM $2`,
-      [detIds, b.PK_Material], c,
-    );
-    if (bad.length) throw new HttpError(400, `Деталь «${bad[0].Name}» выполнена из другого материала.`);
-  }
+  const chk = await one(`SELECT * FROM fn_layout_check($1, $2, $3::jsonb)`, [b.PK_Tile_format, b.PK_Material, JSON.stringify(b.positions)], c);
+  if (!chk || chk.error) throw new HttpError(400, chk?.error ?? 'Карта раскроя не прошла проверку.');
+  const parts: number = chk.parts;
+  const kim: number = chk.kim_factor;
+  const mat = (await one(`SELECT "Name" FROM "Material" WHERE "PK_Material" = $1`, [b.PK_Material], c))!;
+  const sheetTotal: number = chk.used_area; // мм² всех деталей на плите
 
   if (id) {
     await ensureLayoutBaseline(c, id, empId);
+    await q(`UPDATE "Cutting_layout" SET "PK_Document_status" = 1 WHERE "PK_Cutting_layout" = $1`, [id], c);
     // нормы, порождённые позициями этой карты, пересоздаются; прежние сохраняются в истории
     const old = await q<{ id: number }>(`SELECT "PK_Consumption_rate" id FROM "Consumption_rate" WHERE "PK_Cutting_layout" = $1 AND "PK_Cutting_layout_position" IS NOT NULL`, [id], c);
     for (const n of old) {
@@ -143,7 +109,7 @@ async function writeLayout(c: PoolClient, id: number | null, b: LayoutBody, empI
         `INSERT INTO "Consumption_rate" ("Consumption_code","Significance_of_the_norm","Loss_coefficient","Version","Date","Description",
            "PK_Document_status","PK_Detail","PK_Material","PK_Cutting_layout_position","PK_Cutting_layout","PK_Employee")
          VALUES ($1,$2,1.00,'v1.0',CURRENT_DATE,$3,1,$4,$5,$6,$7,$8) RETURNING "PK_Consumption_rate" id`,
-        [`ПН-${b.Card_code}-${i + 1}`.slice(0, 20), round(1 / p.Quantity, 6), `Норма ${mat.Name} на «${dn?.Name}» (1/${p.Quantity} листа)`,
+        [`ПН-${b.Card_code}-${i + 1}`.slice(0, 20), round((p.Length * p.Width) / sheetTotal, 6), `Доля листа ${mat.Name} на «${dn?.Name}» по карте ${b.Card_code}`,
          p.PK_Detail, b.PK_Material, pos!.id, id, empId], c,
       );
       await snapshotNorm(c, nid!.id, 'Создана по карте раскроя', empId);
@@ -213,13 +179,16 @@ layoutsRouter.post(
         if (dup) throw new HttpError(409, `Деталь «${dup.Name}» уже раскроена в утверждённой карте ${dup.Card_code}. Переведите её в архив.`);
       }
       await ensureLayoutBaseline(c, id, req.user!.id);
-      await q(`UPDATE "Cutting_layout" SET "PK_Document_status"=$1, "Date_of_approval" = CASE WHEN $1 = 3 THEN CURRENT_DATE ELSE "Date_of_approval" END WHERE "PK_Cutting_layout"=$2`, [to, id], c);
       const norms = await q<{ id: number }>(`SELECT "PK_Consumption_rate" id FROM "Consumption_rate" WHERE "PK_Cutting_layout" = $1 AND "PK_Cutting_layout_position" IS NOT NULL`, [id], c);
-      for (const n of norms) {
-        await ensureNormBaseline(c, n.id, req.user!.id);
-        await q(`UPDATE "Consumption_rate" SET "PK_Document_status"=$1, "Date"=CURRENT_DATE WHERE "PK_Consumption_rate"=$2`, [to, n.id], c);
-        await snapshotNorm(c, n.id, `Статус карты: ${STATUS_NAME[cur.s]} → ${STATUS_NAME[to]}`, req.user!.id);
+      for (const n of norms) await ensureNormBaseline(c, n.id, req.user!.id);
+      if (to === 3) {
+        // проверка карты, статус порождённых норм и обновление норм листа — в БД
+        await q(`CALL pr_approve_cutting_layout($1)`, [id], c);
+      } else {
+        await q(`UPDATE "Cutting_layout" SET "PK_Document_status"=$1 WHERE "PK_Cutting_layout"=$2`, [to, id], c);
+        await q(`UPDATE "Consumption_rate" SET "PK_Document_status"=$1, "Date"=CURRENT_DATE WHERE "PK_Cutting_layout"=$2 AND "PK_Cutting_layout_position" IS NOT NULL`, [to, id], c);
       }
+      for (const n of norms) await snapshotNorm(c, n.id, `Статус карты: ${STATUS_NAME[cur.s]} → ${STATUS_NAME[to]}`, req.user!.id);
       await snapshotLayout(c, id, `Статус: ${STATUS_NAME[cur.s]} → ${STATUS_NAME[to]}`, req.user!.id);
       const ds = await q<{ d: number }>(`SELECT "PK_Detail" d FROM "Cutting_layout_position" WHERE "PK_Cutting_layout" = $1 AND "PK_Detail" IS NOT NULL`, [id], c);
       for (const d of ds) await markRecalcDetail(c, d.d);

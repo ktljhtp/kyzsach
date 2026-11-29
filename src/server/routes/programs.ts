@@ -45,6 +45,14 @@ programsRouter.get(
   }),
 );
 
+// План закупки: для каждого дефицитного материала — самый дешёвый поставщик (fn_purchase_plan)
+programsRouter.get(
+  '/programs/:id/purchase-plan',
+  a(async (req, res) => {
+    res.json(await q(`SELECT * FROM fn_purchase_plan($1)`, [req.params.id]));
+  }),
+);
+
 const prog = (b: any) => {
   const year = need(int(b.Year), 'Год'), month = need(int(b.Month), 'Месяц');
   if (month < 1 || month > 12) throw new HttpError(400, 'Месяц — от 1 до 12.');

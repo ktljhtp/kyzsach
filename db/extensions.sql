@@ -51,17 +51,6 @@ CREATE TABLE IF NOT EXISTS "Audit_log" (
 ALTER TABLE "Assembly_unit"    ADD COLUMN IF NOT EXISTS "Needs_recalc" BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE "Finished_product" ADD COLUMN IF NOT EXISTS "Needs_recalc" BOOLEAN NOT NULL DEFAULT FALSE;
 
--- В сводную норму попадают только УТВЕРЖДЁННЫЕ карты раскроя
-CREATE OR REPLACE VIEW v_detail_norm AS
-SELECT p."PK_Cutting_layout_position",
-       p."PK_Detail",
-       cl."PK_Material",
-       cl."PK_Cutting_layout",
-       1.0 / NULLIF(p."Quantity", 0) AS norm_sheet
-FROM "Cutting_layout_position" p
-JOIN "Cutting_layout" cl ON cl."PK_Cutting_layout" = p."PK_Cutting_layout"
-WHERE cl."PK_Document_status" = 3;
-
 -- Недостающие роли для демонстрации (администратор, снабженец)
 INSERT INTO "Employee" ("Surname","Name","Patronymic","Login","Password","Phone_number","PK_Job_title","PK_Subdivision")
 SELECT 'Смирнов','Алексей','Николаевич','admin','admin123','+7 (913) 444-44-44',5,4
@@ -78,11 +67,13 @@ WHERE NOT EXISTS (SELECT 1 FROM "Actual_output");
 INSERT INTO "Actual_consumption" ("Period","Quantity","Workshop","Reason","PK_Finished_product","PK_Material")
 SELECT '2026-02-01', q, 'Мебельный', r, p, m
 FROM (VALUES
-  (78, 'Брак при раскрое', 1, 1),
-  (35, NULL, 2, 2),
+  (19,   'Брак при раскрое', 1, 1),
+  (3.2,  NULL, 1, 3),
   (1180, NULL, 1, 5),
-  (650, NULL, 1, 6),
-  (0.8, NULL, 1, 3)
+  (850,  NULL, 1, 6),
+  (18,   NULL, 2, 2),
+  (1.9,  NULL, 2, 4),
+  (360,  NULL, 2, 5)
 ) v(q, r, p, m)
 WHERE NOT EXISTS (SELECT 1 FROM "Actual_consumption");
 
