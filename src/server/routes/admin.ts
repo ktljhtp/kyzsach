@@ -66,7 +66,7 @@ adminRouter.delete(
 adminRouter.get(
   '/audit',
   a(async (req, res) => {
-    const lim = Math.min(Number(req.query.limit) || 200, 1000);
+    const lim = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 200, 1), 1000);
     res.json(
       await q(
         `SELECT l."PK_Audit_log" id, l."At" at, l."Action" action, l."Object" object, l."Details" details, concat_ws(' ', e."Surname", e."Name") who
