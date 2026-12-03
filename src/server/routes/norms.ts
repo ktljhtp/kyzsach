@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { audit, can } from '../auth';
 import { one, q, tx } from '../db';
-import { a, HttpError, int, need, num, round, str } from '../http';
+import { a, HttpError, int, lossCoef, need, num, round, str } from '../http';
 import { checkTransition, STATUS_NAME } from '../transitions';
 import { ensureNormBaseline, markRecalcForNorm, snapshotNorm } from '../versions';
 
@@ -73,7 +73,7 @@ normsRouter.post(
         `INSERT INTO "Consumption_rate" ("Consumption_code","Significance_of_the_norm","Loss_coefficient","Version","Date","Description",
            "PK_Document_status","PK_Detail","PK_Assembly_unit","PK_Finished_product","PK_Material","PK_Edge_banding_consumption_rate","PK_Employee")
          VALUES ($1,$2,$3,'v1.0',CURRENT_DATE,$4,1,$5,$6,$7,$8,$9,$10) RETURNING "PK_Consumption_rate" id`,
-        [codeFor(b, t.tag), need(num(b.Significance_of_the_norm), 'Значение нормы'), num(b.Loss_coefficient) ?? 1, str(b.Description),
+        [codeFor(b, t.tag), need(num(b.Significance_of_the_norm), 'Значение нормы'), lossCoef(b.Loss_coefficient), str(b.Description),
          t.d, t.au, t.fp, need(int(b.PK_Material), 'Материал'), int(b.PK_Edge_banding_consumption_rate), req.user!.id],
         c,
       );
@@ -107,7 +107,7 @@ normsRouter.put(
         `UPDATE "Consumption_rate" SET "Significance_of_the_norm"=$1,"Loss_coefficient"=$2,"Description"=$3,"PK_Material"=$4,
            "PK_Edge_banding_consumption_rate"=$5,"Consumption_code"=COALESCE($6,"Consumption_code"),"PK_Document_status"=1,"Date"=CURRENT_DATE,"PK_Employee"=$7
          WHERE "PK_Consumption_rate"=$8`,
-        [need(num(b.Significance_of_the_norm), 'Значение нормы'), num(b.Loss_coefficient) ?? 1, str(b.Description), need(int(b.PK_Material), 'Материал'),
+        [need(num(b.Significance_of_the_norm), 'Значение нормы'), lossCoef(b.Loss_coefficient), str(b.Description), need(int(b.PK_Material), 'Материал'),
          int(b.PK_Edge_banding_consumption_rate), str(b.Consumption_code), req.user!.id, id],
         c,
       );

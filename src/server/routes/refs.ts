@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { audit, can } from '../auth';
 import { one, q } from '../db';
-import { a, HttpError, int, need, num, str } from '../http';
+import { a, HttpError, int, lossCoef, need, num, str } from '../http';
 
 export const refsRouter = Router();
 
@@ -224,7 +224,7 @@ refsRouter.get(
 );
 const edgeParams = (b: any) => [
   need(int(b.Roll_consumption_per_linear_meter_of_edge), 'Расход на 1 пог. м'),
-  need(num(b.Loss_coefficient), 'Коэффициент потерь'),
+  lossCoef(b.Loss_coefficient, true),
   str(b.Description),
   need(int(b.PK_Edge_type), 'Тип кромки'),
 ];

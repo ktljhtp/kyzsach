@@ -175,6 +175,8 @@ export interface Field {
   required?: boolean;
   hint?: string;
   step?: string;
+  min?: number;
+  max?: number;
   placeholder?: string;
   span2?: boolean;
   disabled?: boolean;
@@ -196,7 +198,7 @@ export function buildForm(fields: Field[], values: Record<string, any> = {}): Fo
       input = h('textarea', { class: 'input', id, rows: 3, placeholder: f.placeholder, disabled: f.disabled });
       input.value = v ?? '';
     } else {
-      input = h('input', { class: 'input', id, type: f.type ?? 'text', step: f.type === 'number' ? f.step ?? 'any' : undefined, placeholder: f.placeholder, disabled: f.disabled, autocomplete: f.type === 'password' ? 'new-password' : 'off' });
+      input = h('input', { class: 'input', id, type: f.type ?? 'text', step: f.type === 'number' ? f.step ?? 'any' : undefined, min: f.min, max: f.max, placeholder: f.placeholder, disabled: f.disabled, autocomplete: f.type === 'password' ? 'new-password' : 'off' });
       input.value = v === null || v === undefined ? '' : f.type === 'date' ? String(v).slice(0, 10) : String(v);
     }
     inputs.set(f.name, input);

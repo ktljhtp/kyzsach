@@ -68,6 +68,17 @@ export const need = <T>(v: T | null | undefined, field: string): T => {
   if (v === null || v === undefined) throw new HttpError(400, `Заполните поле «${field}».`);
   return v;
 };
+/** Коэффициент потерь — множитель: 1,00 = без потерь, 1,05 = потери 5%. Допустимо от 1 до 2. */
+export const lossCoef = (v: any, required = false): number => {
+  const n = num(v);
+  if (n === null && v !== null && v !== undefined && v !== '') throw new HttpError(400, 'Коэффициент потерь должен быть числом от 1,00 до 2,00.');
+  if (n === null) {
+    if (required) throw new HttpError(400, 'Заполните поле «Коэффициент потерь».');
+    return 1;
+  }
+  if (n < 1 || n > 2) throw new HttpError(400, 'Коэффициент потерь — от 1,00 до 2,00 (например, 1,05 = потери 5%).');
+  return n;
+};
 export const round = (v: number, d = 4) => {
   const k = 10 ** d;
   return Math.round((v + Number.EPSILON) * k) / k;

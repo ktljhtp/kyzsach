@@ -73,7 +73,7 @@ export async function norms(root: HTMLElement) {
       ...(existing ? [] : [{ name: 'target', label: 'Объект нормы', type: 'select' as const, options: targetOpts(), required: true, span2: true }]),
       { name: 'PK_Material', label: 'Материал', type: 'select', options: matOpts, required: true, span2: true },
       { name: 'Significance_of_the_norm', label: 'Значение нормы', type: 'number', required: true },
-      { name: 'Loss_coefficient', label: 'Коэффициент потерь', type: 'number' },
+      { name: 'Loss_coefficient', label: 'Коэффициент потерь', type: 'number', step: '0.01', min: 1, max: 2, hint: 'От 1,00 до 2,00. Например, 1,05 = потери 5%' },
       { name: 'Consumption_code', label: 'Код нормы', hint: 'Если оставить пустым, код присвоится автоматически' },
       { name: 'Description', label: 'Описание', type: 'textarea' },
     ], existing ? { ...existing, PK_Material: existing.PK_Material } : { Loss_coefficient: 1 });
@@ -106,6 +106,8 @@ export async function norms(root: HTMLElement) {
       { label: 'Сохранить', kind: 'primary', onClick: async () => {
         const v = fm.get();
         if (!v.PK_Material || v.Significance_of_the_norm === null) throw new Error('Укажите материал и значение нормы.');
+        const loss = Number(v.Loss_coefficient ?? 1);
+        if (!(loss >= 1 && loss <= 2)) throw new Error('Коэффициент потерь — от 1,00 до 2,00 (например, 1,05 = потери 5%).');
         const payload: any = { ...v, PK_Edge_banding_consumption_rate: rateId };
         if (existing) await put(`/norms/${existing.PK_Consumption_rate}`, payload);
         else {

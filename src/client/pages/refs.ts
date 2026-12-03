@@ -65,7 +65,7 @@ export async function refs(root: HTMLElement) {
         fields: async () => [
           { name: 'PK_Edge_type', label: 'Тип кромки', type: 'select', options: opts(await lookup('/dict/edge-types'), 'PK_Edge_type'), required: true },
           { name: 'Roll_consumption_per_linear_meter_of_edge', label: 'Расход на 1 пог. м', type: 'number', required: true },
-          { name: 'Loss_coefficient', label: 'Коэффициент потерь', type: 'number', required: true, hint: 'Обычно 1,02–1,08' },
+          { name: 'Loss_coefficient', label: 'Коэффициент потерь', type: 'number', step: '0.01', min: 1, max: 2, required: true, hint: 'От 1,00 до 2,00. Обычно 1,02–1,08' },
           { name: 'Description', label: 'Описание', type: 'textarea' },
         ] as Field[] }) },
     { key: 'edge-types', label: 'Типы кромки', make: () => crudView<any>({
