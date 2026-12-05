@@ -13,6 +13,7 @@ const NORM_LIST = `
               WHEN cr."PK_Assembly_unit" IS NOT NULL THEN 'Специфицированная' ELSE 'Сводная' END kind,
          COALESCE(d."Name", au."Name", fp."Name") target_name,
          COALESCE(cr."PK_Finished_product", au."PK_Finished_product", au2."PK_Finished_product") product_id,
+         pc."Cipher" product_cipher,
          concat_ws(' ', e."Surname", e."Name") author
   FROM "Consumption_rate" cr
   LEFT JOIN "Document_status" ds ON ds."PK_Document_status" = cr."PK_Document_status"
@@ -22,6 +23,7 @@ const NORM_LIST = `
   LEFT JOIN "Assembly_unit" au ON au."PK_Assembly_unit" = cr."PK_Assembly_unit"
   LEFT JOIN "Assembly_unit" au2 ON au2."PK_Assembly_unit" = d."PK_Assembly_unit"
   LEFT JOIN "Finished_product" fp ON fp."PK_Finished_product" = cr."PK_Finished_product"
+  LEFT JOIN "Finished_product" pc ON pc."PK_Finished_product" = COALESCE(cr."PK_Finished_product", au."PK_Finished_product", au2."PK_Finished_product")
   LEFT JOIN "Employee" e ON e."PK_Employee" = cr."PK_Employee"`;
 
 normsRouter.get(
@@ -32,12 +34,54 @@ normsRouter.get(
     const add = (sql: string, v: any) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)); };
     if (req.query.status) add('cr."PK_Document_status" = ?', req.query.status);
     if (req.query.material) add('cr."PK_Material" = ?', req.query.material);
+    if (req.query.detail) add('cr."PK_Detail" = ?', req.query.detail);
     if (req.query.product) add('COALESCE(cr."PK_Finished_product", au."PK_Finished_product", au2."PK_Finished_product") = ?', req.query.product);
     if (req.query.kind) {
       const k = String(req.query.kind);
       where.push(k === 'detail' ? 'cr."PK_Detail" IS NOT NULL' : k === 'assembly' ? 'cr."PK_Assembly_unit" IS NOT NULL' : 'cr."PK_Detail" IS NULL AND cr."PK_Assembly_unit" IS NULL');
     }
     res.json(await q(`${NORM_LIST} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY cr."PK_Consumption_rate"`, params));
+  }),
+);
+
+// где применяется норма: изделие, узел, деталь и карты раскроя, в которых деталь используется
+normsRouter.get(
+  '/norms/:id/usage',
+  a(async (req, res) => {
+    const n = await one(
+      `SELECT "PK_Detail" d, "PK_Assembly_unit" a, "PK_Finished_product" p, "PK_Cutting_layout" l FROM "Consumption_rate" WHERE "PK_Consumption_rate" = $1`,
+      [req.params.id],
+    );
+    if (!n) throw new HttpError(404, 'Норма не найдена.');
+    const detail = n.d
+      ? await one(
+          `SELECT d."PK_Detail" id, d."Cipher" cipher, d."Name" name, d."Length" length, d."Width" width,
+                  d."Number_of_occurrences" occurrences,
+                  COALESCE(d."Number_of_occurrences", 1) * COALESCE(fn_unit_multiplier(d."PK_Assembly_unit"), 1) required_qty,
+                  au."PK_Assembly_unit" assembly_id, au."Name" assembly_name, au."PK_Finished_product" product_id,
+                  m."Name" material_name
+           FROM "Detail" d JOIN "Assembly_unit" au ON au."PK_Assembly_unit" = d."PK_Assembly_unit"
+           LEFT JOIN "Material" m ON m."PK_Material" = d."PK_Material" WHERE d."PK_Detail" = $1`,
+          [n.d],
+        )
+      : null;
+    const assembly = n.a
+      ? await one(`SELECT "PK_Assembly_unit" id, "Cipher" cipher, "Name" name, "PK_Finished_product" product_id FROM "Assembly_unit" WHERE "PK_Assembly_unit" = $1`, [n.a])
+      : detail ? { id: detail.assembly_id, name: detail.assembly_name, cipher: null, product_id: detail.product_id } : null;
+    const productId = n.p ?? assembly?.product_id ?? detail?.product_id ?? null;
+    const product = productId
+      ? await one(`SELECT "PK_Finished_product" id, "Cipher" cipher, "Name" name FROM "Finished_product" WHERE "PK_Finished_product" = $1`, [productId])
+      : null;
+    const layouts = await q(
+      `SELECT cl."PK_Cutting_layout" id, cl."Card_code" code, cl."PK_Document_status" status_id, ds."Name" status_name,
+              (SELECT SUM(p."Quantity")::int FROM "Cutting_layout_position" p WHERE p."PK_Cutting_layout" = cl."PK_Cutting_layout" AND p."PK_Detail" = $1) qty
+       FROM "Cutting_layout" cl JOIN "Document_status" ds ON ds."PK_Document_status" = cl."PK_Document_status"
+       WHERE ($1::int IS NOT NULL AND EXISTS (SELECT 1 FROM "Cutting_layout_position" p WHERE p."PK_Cutting_layout" = cl."PK_Cutting_layout" AND p."PK_Detail" = $1))
+          OR cl."PK_Cutting_layout" = $2
+       ORDER BY cl."PK_Document_status" <> 3, cl."PK_Cutting_layout"`,
+      [n.d, n.l],
+    );
+    res.json({ product, assembly, detail, layouts });
   }),
 );
 

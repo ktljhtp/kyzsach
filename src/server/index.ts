@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { authenticate, requireAuth } from './auth';
-import { errorHandler } from './http';
+import { errorHandler, HttpError } from './http';
 import { pool } from './db';
 import { authRouter } from './routes/auth';
 import { refsRouter } from './routes/refs';
@@ -25,6 +25,19 @@ app.use((_req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '1mb' }));
+// любое текстовое значение, пришедшее от пользователя, — не длиннее 30 символов
+const MAX_TEXT = 30;
+function tooLong(v: unknown): string | null {
+  if (typeof v === 'string') return v.length > MAX_TEXT ? v : null;
+  if (Array.isArray(v)) { for (const x of v) { const r = tooLong(x); if (r) return r; } return null; }
+  if (v && typeof v === 'object') { for (const x of Object.values(v)) { const r = tooLong(x); if (r) return r; } }
+  return null;
+}
+app.use('/api', (req, _res, next) => {
+  const bad = req.body && typeof req.body === 'object' ? tooLong(req.body) : null;
+  if (bad) return next(new HttpError(400, `Текст «${bad.slice(0, 24)}…» длиннее ${MAX_TEXT} символов. Сократите его.`));
+  next();
+});
 app.use(authenticate);
 
 app.use('/api/auth', authRouter);

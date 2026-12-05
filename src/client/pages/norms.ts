@@ -1,13 +1,23 @@
 import { del, get, post, put } from '../api';
 import { can, invalidate, lookup } from '../state';
 import { STATUS, historySheet, transitionsFrom } from '../workflow';
-import { btn, buildForm, card, confirmBox, fmt, fmtDate, h, openSheet, Opt, pageHead, segmented, SheetHandle, statusBadge, table, toast, badge } from '../ui';
-import { current } from '../router';
+import { icon, btn, buildForm, card, confirmBox, fmt, fmtDate, h, openSheet, Opt, pageHead, segmented, SheetHandle, statusBadge, table, toast, badge } from '../ui';
+import { current, go } from '../router';
 
 export async function norms(root: HTMLElement) {
   const [statuses, prods] = await Promise.all([lookup('/dict/statuses'), lookup('/products')]);
-  const f: Record<string, string> = { status: '', kind: '', product: current().params.get('product') ?? '' };
+  const f: Record<string, string> = { status: '', kind: '', product: current().params.get('product') ?? '', detail: current().params.get('detail') ?? '' };
   const holder = h('div');
+  const chip = h('div');
+  const allDetails: any[] = f.detail ? await lookup('/details') : [];
+
+  function drawChip() {
+    chip.replaceChildren();
+    if (!f.detail) return;
+    const d = allDetails.find((x) => String(x.PK_Detail) === f.detail);
+    chip.append(h('div', { class: 'filter-chip', style: { marginBottom: '14px' } }, `Нормы детали: ${d ? `${d.Name} (${d.Cipher}), изделие ${d.product_cipher}` : '#' + f.detail}`,
+      h('button', { 'aria-label': 'Показать все нормы', title: 'Показать все нормы', onclick: () => { f.detail = ''; drawChip(); load(); } }, icon('x'))));
+  }
 
   async function load() {
     const qs = Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&');
@@ -16,6 +26,7 @@ export async function norms(root: HTMLElement) {
       { title: 'Код', render: (r) => h('b', { class: 'mono' }, r.Consumption_code) },
       { title: 'Вид', render: (r) => badge(r.kind, 'info') },
       { title: 'Объект', render: (r) => r.target_name ?? '—' },
+      { title: 'Изделие', render: (r) => (r.product_cipher ? h('span', { class: 'mono' }, r.product_cipher) : '—') },
       { title: 'Материал', render: (r) => r.material_name },
       { title: 'Норма', align: 'r', render: (r) => `${fmt(r.Significance_of_the_norm, 4)} ${r.unit_name ?? ''}` },
       { title: 'Версия', render: (r) => r.Version, cls: 'dim' },
@@ -24,8 +35,23 @@ export async function norms(root: HTMLElement) {
     ], rows, { onRow: (r) => view(r), empty: 'Норм не найдено', emptyHint: 'Измените фильтры или создайте норму.' })));
   }
 
-  function view(n: any) {
-    const body = h('dl', { class: 'kv' },
+  async function view(n: any) {
+    const usage = await get(`/norms/${n.PK_Consumption_rate}/usage`).catch(() => null);
+    let sh: SheetHandle;
+    const jump = (route: string, params: Record<string, any>) => (e: Event) => { e.preventDefault(); sh?.close(); go(route, params); };
+    const chipLink = (text: string, route: string, params: Record<string, any>, title: string) => h('a', { class: 'chip', href: '#/' + route, title, onclick: jump(route, params) }, text);
+    const usageBox = usage && (usage.product || usage.detail || usage.layouts.length)
+      ? h('div', { class: 'usage' }, h('h3', null, 'Где применяется'), h('dl', { class: 'kv' },
+          usage.product ? h('dt', null, 'Изделие') : null,
+          usage.product ? h('dd', null, chipLink(`${usage.product.cipher} · ${usage.product.name}`, 'products', { product: usage.product.id }, 'Открыть изделие')) : null,
+          usage.assembly ? h('dt', null, 'Узел') : null,
+          usage.assembly ? h('dd', null, usage.assembly.name) : null,
+          usage.detail ? h('dt', null, 'Деталь') : null,
+          usage.detail ? h('dd', null, `${usage.detail.name} (${usage.detail.cipher}) · ${usage.detail.length}×${usage.detail.width} мм · ${usage.detail.material_name ?? '—'} · на изделие ${usage.detail.required_qty} шт.`) : null,
+          usage.layouts.length ? h('dt', null, 'Карты раскроя') : null,
+          usage.layouts.length ? h('dd', null, ...usage.layouts.map((l: any) => chipLink(`${l.code} · ${l.status_name}${l.qty ? ` · ${l.qty} шт.` : ''}`, 'layouts', { layout: l.id }, 'Открыть карту раскроя'))) : null))
+      : null;
+    const body0 = h('dl', { class: 'kv' },
       h('dt', null, 'Код'), h('dd', null, n.Consumption_code),
       h('dt', null, 'Вид нормы'), h('dd', null, n.kind),
       h('dt', null, 'Объект'), h('dd', null, n.target_name ?? '—'),
@@ -38,9 +64,9 @@ export async function norms(root: HTMLElement) {
       h('dt', null, 'Описание'), h('dd', null, n.Description ?? '—'),
       n.PK_Cutting_layout_position ? h('dt', null, 'Источник') : null,
       n.PK_Cutting_layout_position ? h('dd', null, 'Рассчитана по карте раскроя — меняется вместе с картой') : null);
+    const body = h('div', null, body0, usageBox);
     const byLayout = !!n.PK_Cutting_layout_position;
     const actions: any[] = [];
-    let sh: SheetHandle;
     const refresh = async () => { invalidate('/norms'); sh?.close(); await load(); };
     if (can('norm:edit') && !byLayout) {
       actions.push({ label: 'Удалить', kind: 'danger', keepOpen: true, onClick: async () => {
@@ -57,7 +83,7 @@ export async function norms(root: HTMLElement) {
     if (!byLayout)
       for (const t of transitionsFrom(n.PK_Document_status))
         actions.push({ label: t.label, kind: t.primary ? 'primary' : '', keepOpen: true, onClick: async () => { await post(`/norms/${n.PK_Consumption_rate}/status`, { to: t.to }); toast(`Статус: ${STATUS[t.to]}`); await refresh(); } });
-    sh = openSheet({ title: `Норма ${n.Consumption_code}`, body, actions });
+    sh = openSheet({ title: `Норма ${n.Consumption_code}`, body, actions, wide: true });
   }
 
   async function form(existing?: any) {
@@ -131,10 +157,13 @@ export async function norms(root: HTMLElement) {
   root.append(
     pageHead('Нормы расхода', 'Подетальные, специфицированные и сводные нормы. Каждое изменение сохраняется как версия.',
       can('norm:edit') ? [btn('Новая норма', () => form(), 'primary', 'plus')] : []),
+    chip,
     h('div', { class: 'params', style: { marginBottom: '14px' } },
       segmented<string>([{ value: '', label: 'Все' }, { value: 'detail', label: 'Подетальные' }, { value: 'assembly', label: 'Узлов' }, { value: 'product', label: 'Сводные' }], '', (v) => { f.kind = v; load(); }),
       select('Все изделия', 'product', prods.map((p: any) => ({ value: p.PK_Finished_product, label: `${p.Cipher} · ${p.Name}` }))),
       select('Все статусы', 'status', statuses.map((s: any) => ({ value: s.PK_Document_status, label: s.Name })))),
     holder);
+  drawChip();
   await load();
+  void badge;
 }

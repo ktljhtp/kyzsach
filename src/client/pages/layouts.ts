@@ -1,5 +1,6 @@
 import { del, get, post, put } from '../api';
 import { can, invalidate, lookup } from '../state';
+import { current } from '../router';
 import { STATUS, historySheet, transitionsFrom } from '../workflow';
 import { badge, btn, buildForm, card, confirmBox, fmt, fmtDate, h, icon, iconBtn, openSheet, pageHead, SheetHandle, statusBadge, table, toast } from '../ui';
 
@@ -196,5 +197,7 @@ export async function layouts(root: HTMLElement) {
       sel('Все статусы', 'status', statuses.map((s: any) => ({ value: s.PK_Document_status, label: s.Name })))),
     holder);
   await load();
+  const open = Number(current().params.get('layout'));
+  if (open) await view(open).catch(() => undefined);
   void icon;
 }

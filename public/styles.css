@@ -111,7 +111,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .main.scrolled .tb-title { opacity: 1; }
 .toolbar .grow { flex: 1; }
 .menu-btn { display: none; }
-.page { padding: 0 28px 60px; max-width: none; margin: 0 auto; }
+.page { padding: 0 28px 60px; max-width: 1240px; margin: 0 auto; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 6px 0 18px; flex-wrap: wrap; }
 .page-head h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -0.03em; }
 .page-head p { color: var(--label-2); margin-top: 4px; max-width: 62ch; }
@@ -273,6 +273,21 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .toast { padding: 10px 18px; border-radius: 999px; background: var(--glass); backdrop-filter: saturate(180%) blur(24px); -webkit-backdrop-filter: saturate(180%) blur(24px); box-shadow: var(--shadow-lg); font-weight: 500; animation: rise 0.34s var(--ease); max-width: 90vw; display: flex; gap: 8px; align-items: center; }
 .toast.err { color: var(--red); }
 .toast.ok .i { color: var(--green); }
+/* окно ошибки — поверх любых листов */
+.err-scrim { z-index: 150; background: rgba(0, 0, 0, 0.45); }
+.sheet.alert.error .sheet-body b { color: var(--red); }
+.sheet.alert.error .sheet-foot { grid-template-columns: 1fr; }
+.sheet.alert.error .sheet-foot .btn { font-weight: 600; color: var(--blue); }
+.sheet.alert p { white-space: pre-line; overflow-wrap: anywhere; }
+.node.detail.link { cursor: pointer; }
+.node.detail.link:hover .t b { color: var(--blue); }
+.usage { margin-top: 18px; padding: 14px 16px; border-radius: 14px; background: var(--fill); }
+.usage h3 { font-size: 13px; font-weight: 600; color: var(--label-2); margin-bottom: 10px; }
+.usage a.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 999px; background: var(--blue-bg); color: var(--blue); font-weight: 600; font-size: 13px; margin: 2px 6px 2px 0; cursor: pointer; }
+.usage a.chip:hover { background: var(--fill-2); }
+.filter-chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border-radius: 999px; background: var(--blue-bg); color: var(--blue); font-weight: 600; font-size: 13px; }
+.filter-chip button { border: 0; background: none; color: inherit; cursor: pointer; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; }
+.filter-chip button:hover { background: var(--fill-2); }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(18px) scale(0.97); } }
 

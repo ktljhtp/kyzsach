@@ -1,11 +1,13 @@
 import { del, get, post, put } from '../api';
 import { can, invalidate, lookup } from '../state';
+import { current, go } from '../router';
 import { badge, btn, card, confirmBox, Field, fmt, fmtDate, formSheet, h, icon, iconBtn, Opt, pageHead, toast } from '../ui';
 
 export async function products(root: HTMLElement) {
   const write = can('ref:write');
   let list: any[] = await get('/products');
-  let sel: number | null = list[0]?.PK_Finished_product ?? null;
+  const wanted = Number(current().params.get('product'));
+  let sel: number | null = list.find((p) => p.PK_Finished_product === wanted)?.PK_Finished_product ?? list[0]?.PK_Finished_product ?? null;
   const side = h('div');
   const main = h('div');
 
@@ -106,7 +108,7 @@ export async function products(root: HTMLElement) {
           try { await del(`/assemblies/${u.PK_Assembly_unit}`); toast('Удалено'); await drawMain(); } catch (e: any) { toast(e.message, 'err'); }
         }, 'danger')));
     for (const d of u.details)
-      kids.append(h('div', { class: 'node detail' }, h('span', { style: { width: '24px' } }), h('span', { class: 'tag' }, 'Деталь'),
+      kids.append(h('div', { class: 'node detail link', title: 'Открыть нормы этой детали', onclick: () => go('norms', { detail: d.PK_Detail }) }, h('span', { style: { width: '24px' } }), h('span', { class: 'tag' }, 'Деталь'),
         h('div', { class: 't' }, h('b', null, d.Name), h('small', null, `${d.Cipher} · ${d.Length}×${d.Width}×${d.Height ?? '—'} мм · ${d.material_name ?? 'материал не задан'} · кромка ${fmt(d.Length_of_edges_to_be_veneered, 0)} мм · ×${d.Number_of_occurrences}`)),
         write && h('div', { class: 'row-actions' },
           iconBtn('pencil', 'Изменить деталь', () => detailForm(u, d)),

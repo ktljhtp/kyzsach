@@ -83,11 +83,31 @@ export const MONTHS = ['январь', 'февраль', 'март', 'апрел
 
 // ---------- уведомления ----------
 let toasts: HTMLElement | null = null;
+/** Окно с ошибкой: закрывается кнопкой «ОК» (или Enter/Esc), лежит поверх любых листов. */
+export function errorBox(message: string, title = 'Ошибка'): Promise<void> {
+  return new Promise((resolve) => {
+    const prev = document.activeElement as HTMLElement | null;
+    const done = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); prev?.focus?.(); resolve(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); done(); }
+    };
+    const ok = h('button', { class: 'btn', type: 'button', onclick: done }, 'ОК');
+    const scrim = h('div', { class: 'scrim err-scrim' },
+      h('div', { class: 'sheet alert error', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
+        h('div', { class: 'sheet-body' }, h('b', null, title), h('p', null, message)),
+        h('div', { class: 'sheet-foot' }, ok)));
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(scrim);
+    ok.focus();
+  });
+}
+
 export function toast(msg: string, kind: 'ok' | 'err' = 'ok') {
+  if (kind === 'err') { void errorBox(msg); return; }
   if (!toasts) { toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.appendChild(toasts); }
-  const t = h('div', { class: 'toast ' + kind }, kind === 'ok' ? icon('check') : icon('alert'), msg);
+  const t = h('div', { class: 'toast ' + kind }, icon('check'), msg);
   toasts.appendChild(t);
-  setTimeout(() => t.remove(), kind === 'err' ? 5000 : 2600);
+  setTimeout(() => t.remove(), 2600);
 }
 
 // ---------- листы ----------
@@ -116,7 +136,7 @@ export function openSheet(opts: { title: string; body: Node; actions?: SheetActi
   };
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handle.close(); };
   document.addEventListener('keydown', onKey);
-  scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) handle.close(); });
+  // клик по затемнённой области окно НЕ закрывает — только крестик, «Отмена» или Esc
 
   const body = h('div', { class: 'sheet-body' }, opts.body, errBox);
   sheet.append(
@@ -134,7 +154,7 @@ export function openSheet(opts: { title: string; body: Node; actions?: SheetActi
           const r = await a.onClick(handle);
           if (r !== false && !a.keepOpen) handle.close();
         } catch (e: any) {
-          handle.setError(e?.message ?? 'Ошибка');
+          void errorBox(e?.message ?? 'Ошибка');
         } finally {
           b.disabled = false;
         }
@@ -166,6 +186,9 @@ export function confirmBox(title: string, message: string, okLabel = 'Удали
 }
 
 // ---------- формы ----------
+/** Максимальная длина любого текстового значения, вводимого пользователем. */
+export const MAXLEN = 20;
+
 export interface Opt { value: string | number; label: string }
 export interface Field {
   name: string;
@@ -195,10 +218,10 @@ export function buildForm(fields: Field[], values: Record<string, any> = {}): Fo
         ...(f.options ?? []).map((o) => h('option', { value: String(o.value) }, o.label)));
       input.value = v === null || v === undefined ? '' : String(v);
     } else if (f.type === 'textarea') {
-      input = h('textarea', { class: 'input', id, rows: 3, placeholder: f.placeholder, disabled: f.disabled });
+      input = h('textarea', { class: 'input', id, rows: 3, maxLength: MAXLEN, placeholder: f.placeholder, disabled: f.disabled });
       input.value = v ?? '';
     } else {
-      input = h('input', { class: 'input', id, type: f.type ?? 'text', step: f.type === 'number' ? f.step ?? 'any' : undefined, min: f.min, max: f.max, placeholder: f.placeholder, disabled: f.disabled, autocomplete: f.type === 'password' ? 'new-password' : 'off' });
+      input = h('input', { class: 'input', id, type: f.type ?? 'text', maxLength: !f.type || f.type === 'text' || f.type === 'password' ? MAXLEN : undefined, step: f.type === 'number' ? f.step ?? 'any' : undefined, min: f.min, max: f.max, placeholder: f.placeholder, disabled: f.disabled, autocomplete: f.type === 'password' ? 'new-password' : 'off' });
       input.value = v === null || v === undefined ? '' : f.type === 'date' ? String(v).slice(0, 10) : String(v);
     }
     inputs.set(f.name, input);

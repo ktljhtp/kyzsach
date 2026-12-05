@@ -12,7 +12,7 @@ import { programs } from './pages/programs';
 import { refs } from './pages/refs';
 import { current, go, onRoute } from './router';
 import { can, invalidate, Me, state } from './state';
-import { clear, h, icon, toast } from './ui';
+import { clear, errorBox, h, icon, toast } from './ui';
 
 interface Route { key: string; title: string; ic: string; group: string; page: (root: HTMLElement) => Promise<void>; show?: () => boolean }
 const ROUTES: Route[] = [
@@ -33,8 +33,8 @@ const app = document.getElementById('app')!;
 
 function loginScreen() {
   clear(app);
-  const login = h('input', { class: 'input', placeholder: 'Логин', autocomplete: 'username', autocapitalize: 'none', 'aria-label': 'Логин' });
-  const pw = h('input', { class: 'input', type: 'password', placeholder: 'Пароль', autocomplete: 'current-password', 'aria-label': 'Пароль' });
+  const login = h('input', { class: 'input', placeholder: 'Логин', autocomplete: 'username', autocapitalize: 'none', maxLength: 30, 'aria-label': 'Логин' });
+  const pw = h('input', { class: 'input', type: 'password', placeholder: 'Пароль', autocomplete: 'current-password', maxLength: 30, 'aria-label': 'Пароль' });
   const err = h('div', { class: 'form-error', hidden: true, role: 'alert' });
   const btnEl = h('button', { class: 'btn primary', type: 'submit' }, 'Войти');
   const form = h('form', { class: 'login-card' },
@@ -52,7 +52,7 @@ function loginScreen() {
       state.me = await post<Me>('/auth/login', { login: login.value, password: pw.value });
       invalidate();
       shell();
-    } catch (ex: any) { err.textContent = ex.message; err.hidden = false; } finally { btnEl.disabled = false; }
+    } catch (ex: any) { void errorBox(ex.message, 'Не удалось войти'); } finally { btnEl.disabled = false; }
   });
   app.append(h('div', { class: 'login' }, form));
   login.focus();
